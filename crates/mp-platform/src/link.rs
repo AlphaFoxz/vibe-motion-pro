@@ -247,7 +247,7 @@ impl TunLink {
     pub fn teardown(&mut self) {
         self.bridge.stop(&self.stop);
         if let Some(m) = &mut self.routes {
-            let _ = m.revert();
+            m.revert();
         }
         self.routes = None;
     }

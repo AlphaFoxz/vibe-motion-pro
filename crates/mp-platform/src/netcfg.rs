@@ -301,8 +301,7 @@ fn macos_primary_service(list_output: &str) -> Option<String> {
     list_output
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("An asterisk") && !l.starts_with('*'))
-        .next()
+        .find(|l| !l.is_empty() && !l.starts_with("An asterisk") && !l.starts_with('*'))
         .map(str::to_string)
 }
 

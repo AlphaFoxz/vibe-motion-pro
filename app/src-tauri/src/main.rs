@@ -210,7 +210,7 @@ fn handle_status(app: &AppHandle, snap: StatusSnapshot) {
             if let Some(img) = tray_icon_for(&cur) {
                 let _ = ui.tray.set_icon(Some(img));
             }
-            let title = tray_title(app, &state_label(&cur, lang));
+            let title = tray_title(app, state_label(&cur, lang));
             let _ = ui.tray.set_tooltip(Some(title.clone()));
             let _ = ui.status_item.set_text(title.as_str());
             let busy = matches!(cur.as_str(), "connecting" | "reconnecting");
@@ -910,17 +910,26 @@ fn ui_hide_window(app: AppHandle) {
 }
 
 /// 前端语言切换时同步托盘菜单文案。
-#[tauri::command]
-fn set_tray_texts(
-    app: AppHandle,
-    state: State<'_, AppState>,
+/// 文案打包成结构体传参（Tauri 命令的结构体参数按字段名逐个反序列化，
+/// 前端 invoke 的传参方式不变），避免 8 参数触发 clippy too_many_arguments。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrayTexts {
     lang: String,
     show: String,
     connect: String,
     disconnect: String,
     quit: String,
     check_update: String,
+}
+
+#[tauri::command]
+fn set_tray_texts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    texts: TrayTexts,
 ) -> Result<(), String> {
+    let TrayTexts { lang, show, connect, disconnect, quit, check_update } = texts;
     let recognized = match lang.as_str() {
         "en" => "en",
         "ja" => "ja",
@@ -937,7 +946,7 @@ fn set_tray_texts(
             // 状态行按当前状态刷新
             let cur = state.last_state.lock().unwrap().clone();
             ui.status_item
-                .set_text(tray_title(&app, &state_label(&cur, recognized)).as_str())
+                .set_text(tray_title(&app, state_label(&cur, recognized)).as_str())
                 .map_err(|e| e.to_string())?;
         }
     }

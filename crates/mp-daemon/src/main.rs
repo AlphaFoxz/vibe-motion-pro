@@ -310,8 +310,8 @@ async fn managed_shutdown(state: Arc<Mutex<DaemonState>>) -> anyhow::Result<()> 
     }
 }
 
-/// tokio 心跳计数器（watchdog 检测 runtime 冻结）——定义在 mp_daemon::FREEZE_TICK，
-/// main 循环与各连接任务都会推进。
+// tokio 心跳计数器（watchdog 检测 runtime 冻结）定义在 mp_daemon::FREEZE_TICK，
+// main 循环与各连接任务都会推进。
 
 /// 冻结自检线程：独立 std 线程（不依赖 tokio）。15s 无心跳 →
 /// 1) 用 cdb 抓全线程栈到 %TEMP%/com.alphafoxz.vibemotionpro/freeze_auto.txt
@@ -351,8 +351,8 @@ fn spawn_freeze_watchdog() {
 /// 路径全部可环境变量覆盖，默认值不再含开发机绝对路径：
 /// - `MP_CDB`：cdb.exe 位置（默认 Windows Kits 附带路径）
 /// - `MP_SYMBOLS`：符号目录（默认 exe 所在目录 —— 开发期 pdb 就在旁边）
-/// 注意：cdb 只用本地符号（符号服务器下载会永久卡住并让目标线程保持挂起，
-/// 真机踩坑），最多等 20s 防止卡死拖住 watchdog。
+/// - 注意：cdb 只用本地符号（符号服务器下载会永久卡住并让目标线程保持挂起，
+///   真机踩坑），最多等 20s 防止卡死拖住 watchdog。
 fn dump_all_thread_stacks(out_path: &std::path::Path) {
     let cdb = std::env::var("MP_CDB").unwrap_or_else(|_| {
         r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe".to_string()
