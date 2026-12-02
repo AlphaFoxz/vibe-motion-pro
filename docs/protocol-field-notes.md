@@ -54,7 +54,61 @@
 - wintun.dll 需随构建部署到 exe 旁（build.rs 自动拷贝，入库于 `crates/mp-daemon/wintun/`）
 - Windows 新 TUN 网卡会自发 IPv6 ND / LLMNR / mDNS 广播进隧道，属噪音
 
-## 6. 遗留事项
+## 6. 与本地代理工具（V2RayN 等）共存（2026-12-02 分析）
+
+原版客户端的经典故障（用户报告）：连接后启动 V2RayN 并开 proxy 模式 → 原版断连
+**并留下损坏的虚拟网卡（ping 127.0.0.1 失败，TCP/IP 栈被搞坏）**。根因与本项目差异：
+
+### 原版为什么坏
+
+1. **抢同一组全局注册表键**：原版数据面之外的"资源访问"依赖系统代理接管
+   （`ArraySetIEProxySettingsW`，见 protocol-clues.md；vl3vpn.dll `http_proxy.c`
+   运行期动态生成 PAC——`FindProxyForURL` 把匹配网段导到 `127.0.0.1:<port>`
+   本地代理，见 decomp/vl3vpn.c @ FUN_1008f000 一带）。V2RayN proxy 模式写的
+   正是同一组 WinINET 键（`HKCU\...\Internet Settings`），互相覆盖 → 原版代理
+   路径被旁路 → 断连。
+2. **断连清理不干净**：原版 = TAP 网卡（"Array Networks VPN Adapter"）+ 用户态
+   lwIP 栈（vl3vpn.dll）。异常断开时 TAP 残留、lwIP 与协议栈绑定损坏 →
+   `ping 127.0.0.1` 失败（典型 Winsock/TAP 栈损坏症状，需 winsock reset/重启）。
+
+### 本项目为什么免疫（按层）
+
+- **不碰系统代理**：L3 数据面是纯路由转发（split tunnel `route add`），控制
+  通道/隧道是 `tokio TcpStream` + rustls 直连——不读 WinINET 设置。V2RayN
+  系统代理模式对裸 TCP 连接零影响 → **该场景下不会断连**（原版故障的触发
+  条件根本不存在）。
+- **网卡换代**：wintun 0.14.1（WireGuard 驱动，随应用分发）。无 LSP、无
+  用户态协议栈 → 结构上不可能损坏系统栈/环回；`should_forward` 出站过滤
+  显式丢弃 127/8，隧道永不承载环回流量。
+- **适配器生命周期自愈**（wintun 0.14 语义）：
+  - 正常断开：`Adapter::Drop → WintunCloseAdapter` → **创建的适配器即删**
+  - daemon 崩溃/被杀：DLL 加载时 `AdapterCleanupLegacyDevices`（DllMain）按
+    属主进程存活性清理孤儿适配器 → 下次重连自动回收（其他 wintun 用户如
+    V2RayN/sing-box 加载 DLL 时也会清）
+  - SWD 软件设备非持久，重启不残留
+- **路由/DNS 只动自己的**：路由显式绑定 `if <idx>` 且装前删残留（route_pre）；
+  DNS 只设在 mp-tun 网卡本身（不全局劫持）→ 网卡删除即配置消失。
+- **断连检测快且清理有多重兜底**：心跳 200ms×225=45s 判死 + 写阻塞 5s 看门狗；
+  `reap_tunnel`（1s tick）→ TunLink::teardown（停读写线程 + 路由/DNS 逆序回滚）
+  + 服务端 logout；`TunLink::Drop` 再兜底。
+
+### 预期行为矩阵
+
+| 场景 | 原版 | 本项目 |
+|---|---|---|
+| 已连接 → 开 V2RayN **系统代理**模式 | 断连 + 损坏网卡 | **不断连**（互不干扰，可共存） |
+| 已连接 → 开 V2RayN **TUN**模式 | 断连 + 损坏网卡 | 断连（两 VPN 抢默认路由的固有冲突，~45s 判死）但**断得干净**：无残留网卡/路由/DNS，关掉后可立即重连 |
+| 断连后立即重连 | 可能因残留路由/坏栈失败 | route_pre 清残留 + 全新 wintun 适配器 |
+
+### 遗留边界
+
+- daemon 侧自动重连未接线（`Engine::on_link_dead` 的 Reconnecting 状态机已实现
+  但数据面死亡路径直接 `engine.stop()` 回 Disconnected）——TUN 模式冲突断开后
+  需手动重连（重连本身无障碍）。
+- daemon 被强杀时 DNS revert 可能残留（见 §6 遗留事项；实际影响极小，DNS 在
+  网卡本身上）。
+
+## 7. 遗留事项
 
 - [ ] Q 帧 56B 二进制配置解析（MTU/能力位图？）
 - [ ] TLS 严格证书校验（rootca pinning，替换 NoVerify）
@@ -62,3 +116,6 @@
 - [ ] 断开时路由/DNS 回滚的边界情况（daemon 被杀时残留）
 - [ ] HWID（cpuid 头）算法：vpnhwidtool_x64.exe 未分析
 - [ ] 心跳 miss 上限与重连策略调优（当前 200ms×225）
+- [ ] 真机验证 V2RayN 共存矩阵（§6 表格：系统代理不断连 / TUN 模式干净断开且
+      `ping 127.0.0.1` 正常、`route print` 无残留、Get-NetAdapter 无 mp-tun、
+      立即可重连）
