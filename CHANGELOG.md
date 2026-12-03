@@ -2,6 +2,25 @@
 
 本文件由 CI 在发布时依据 [约定式提交](https://www.conventionalcommits.org/zh-hans/) 自动生成，请勿手工编辑。
 
+## v0.2.0（2026-12-03）
+### ✨ 功能
+- **ui**: 日志页——惰性展示守护进程自启动以来的日志
+- **updater**: P1 daemon 优雅退出（Shutdown IPC）
+- **updater**: P0/P2-P4 应用内更新实施（win 更新 / linux 检查引导）
+
+### 🐛 修复
+- 恢复 clippy 零警告基线
+
+### 📚 文档
+- **changelog**: v0.1.3 自动更新改动日志
+- 自动更新实施计划对齐发布架构
+- V2RayN 共存分析——原版 proxy 冲突断连+坏栈故障的根因与本项目的结构性免疫
+
+### 🔧 杂项
+- update version to 0.2.0 in Cargo.toml, Cargo.lock, package.json, and tauri.conf.json
+- 同步 Tauri 自动生成的 windows-schema.json
+- **updater**: 重新生成签名密钥对，烧入新公钥
+
 ## v0.1.3（2026-11-22）
 ### ✨ 功能
 - **ui**: 标题与托盘显示版本号，升版自动跟随
