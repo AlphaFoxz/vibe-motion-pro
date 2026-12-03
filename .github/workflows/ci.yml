@@ -68,6 +68,8 @@ jobs:
           node-version: 22
       - name: bundle (windows)
         if: runner.os == 'Windows'
+        # pwsh 会剥掉 --config 单引号 JSON 里的双引号导致解析失败，改用 bash
+        shell: bash
         working-directory: app
         run: |
           pnpm install --registry=https://registry.npmjs.org

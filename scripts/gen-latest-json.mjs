@@ -48,9 +48,12 @@ const die = (msg) => {
 const conf = JSON.parse(readFileSync(path.join(root, "app/src-tauri/tauri.conf.json"), "utf8"));
 const version = conf.version ?? die("tauri.conf.json 缺 version");
 
-// ---- 找签名产物：目录里唯一的 .sig（其去后缀即安装包）----
+// ---- 找签名产物：递归搜索 .sig（download-artifact 会按 artifact 名分子目录，
+// dist/nsis/…、dist/deb/…，顶层 readdir 看不到）----
 const dir = path.resolve(opt.dir);
-const sigs = readdirSync(dir).filter((f) => f.endsWith(".sig"));
+const sigs = readdirSync(dir, { recursive: true })
+  .map((f) => f.replaceAll("\\", "/"))
+  .filter((f) => f.endsWith(".sig"));
 if (sigs.length === 0) die(`${dir} 下没有 .sig 文件（Windows 构建需开启 createUpdaterArtifacts 并注入签名密钥）`);
 if (sigs.length > 1) die(`${dir} 下有多个 .sig（${sigs.join(", ")}），无法确定用哪个`);
 const sigFile = path.join(dir, sigs[0]);
@@ -71,7 +74,7 @@ const manifest = {
   platforms: {
     "windows-x86_64": {
       signature,
-      url: `https://github.com/${REPO}/releases/download/v${version}/${artifact}`,
+      url: `https://github.com/${REPO}/releases/download/v${version}/${path.basename(artifact)}`,
     },
   },
 };

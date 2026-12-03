@@ -182,8 +182,11 @@ jobs:
             const m = JSON.parse(require("fs").readFileSync("dist/latest.json", "utf8"));
             const p = m.platforms["windows-x86_64"];
             if (!m.version || !p?.signature || !p?.url) { throw new Error("latest.json 字段不完整"); }
-            const file = "dist/" + p.url.split("/").pop();
-            if (!require("fs").existsSync(file)) { throw new Error("url 指向的产物不存在: " + file); }
+            // download-artifact 会按 artifact 名分子目录，递归找产物
+            const base = p.url.split("/").pop();
+            const hit = require("fs").readdirSync("dist", { recursive: true })
+              .find((f) => f.replaceAll("\\\\", "/").endsWith("/" + base) || f === base);
+            if (!hit) { throw new Error("url 指向的产物不存在: " + base); }
             console.log("latest.json OK: " + m.version);
           '
       - name: create release
