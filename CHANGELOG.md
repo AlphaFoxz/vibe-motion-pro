@@ -2,6 +2,10 @@
 
 本文件由 CI 在发布时依据 [约定式提交](https://www.conventionalcommits.org/zh-hans/) 自动生成，请勿手工编辑。
 
+## 未发布
+### 🤖 CI
+- **release**: 加 workflow_dispatch 手动触发
+
 ## v0.2.0（2026-12-03）
 ### ✨ 功能
 - **ui**: 日志页——惰性展示守护进程自启动以来的日志
@@ -10,11 +14,13 @@
 
 ### 🐛 修复
 - 恢复 clippy 零警告基线
+- **ci**: 修复 v0.2.0 发布链路两处失败
 
 ### 📚 文档
 - **changelog**: v0.1.3 自动更新改动日志
 - 自动更新实施计划对齐发布架构
 - V2RayN 共存分析——原版 proxy 冲突断连+坏栈故障的根因与本项目的结构性免疫
+- **changelog**: v0.2.0 自动更新改动日志
 
 ### 🔧 杂项
 - update version to 0.2.0 in Cargo.toml, Cargo.lock, package.json, and tauri.conf.json
