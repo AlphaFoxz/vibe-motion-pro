@@ -10,6 +10,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-notification = "2"
+# 单实例锁：VPN 客户端单 UI 语义（daemon 只有 62000 一个），重复启动只应
+# 唤起已有实例而非堆叠托盘图标（Windows/Linux 均支持）
+tauri-plugin-single-instance = "2"
 # 应用内自更新（plan-auto-update.md）；pubkey 对应私钥由维护者离线保管
 tauri-plugin-updater = "2"
 # Linux 检查更新引导：打开 Release 下载页（plan-auto-update.md P4）

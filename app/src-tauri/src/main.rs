@@ -960,6 +960,12 @@ fn main() {
     mp_ipc::log::init(log_ring.clone());
 
     tauri::Builder::default()
+        // 单实例：必须最先注册（插件文档要求，越早越能避免重复初始化）。
+        // 二次启动进程在回调后直接退出，这里负责唤起已有实例的主窗口
+        // （关窗 = 收起托盘，故 show 即可；托盘/daemon 都保持单份）。
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
