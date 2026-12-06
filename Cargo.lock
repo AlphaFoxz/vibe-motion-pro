@@ -2515,7 +2515,7 @@ dependencies = [
 
 [[package]]
 name = "mp-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "keyring",
  "mp-ipc",
@@ -2536,7 +2536,7 @@ dependencies = [
 
 [[package]]
 name = "mp-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -2553,7 +2553,7 @@ dependencies = [
 
 [[package]]
 name = "mp-daemon"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -2575,7 +2575,7 @@ dependencies = [
 
 [[package]]
 name = "mp-ipc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2587,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "mp-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
