@@ -50,6 +50,7 @@ impl Engine {
                     session_id: format!("sim-{}", uuid_v4()),
                     server: String::new(),
                     tunnel_type: tunnel,
+                    client_ip: None,
                 });
                 self.sm.transition(VpnStatus::Connected)?;
                 Ok(self.sm.status())

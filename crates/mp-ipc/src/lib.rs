@@ -53,6 +53,9 @@ pub enum Request {
     /// 防止 exe 被占用导致更新半途失败）。仅 managed 模式响应——systemd
     /// 服务的生命周期归系统管，IPC 不得停掉系统服务。
     Shutdown,
+    /// UI 窗口可见性变化：隐藏/收进托盘时暂停 RTT 探测，减少对网关的
+    /// 周期性连接记录；窗口重新显示时恢复。仅影响探测节拍，不改变连接状态。
+    SetRttProbe { enabled: bool },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

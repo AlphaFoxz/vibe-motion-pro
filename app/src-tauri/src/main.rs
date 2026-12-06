@@ -1073,7 +1073,34 @@ fn main() {
                 }),
             });
 
-            tauri::async_runtime::spawn(link_supervisor(handle));
+            tauri::async_runtime::spawn(link_supervisor(handle.clone()));
+
+            // 窗口可见性 → RTT 探测开关（SetRttProbe）：隐藏/收托盘/最小化时
+            // 暂停对网关的周期探测（减少网关侧的周期连接记录），重新显示恢复。
+            // 2s 轮询 is_visible：hide() 走多个代码路径（关窗收托盘/自动收起/
+            // 托盘隐藏），逐点挂钩子不如轮询状态可靠。发送失败（daemon 未运行）
+            // 回滚边沿，链路恢复后下次轮询重发。
+            {
+                let handle = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut last = true; // 窗口默认创建为可见
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        let Some(w) = handle.get_webview_window("main") else { continue };
+                        let visible =
+                            w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false);
+                        if visible == last {
+                            continue;
+                        }
+                        let state = handle.state::<AppState>();
+                        let req = Request::SetRttProbe { enabled: visible };
+                        if state.link.send(req).await.is_ok() {
+                            last = visible;
+                        }
+                        // 发送失败（daemon 未运行）保持 last 不变，2s 后重试
+                    }
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

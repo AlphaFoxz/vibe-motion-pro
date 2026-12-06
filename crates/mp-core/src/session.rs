@@ -18,6 +18,8 @@ pub struct Session {
     pub session_id: String,
     pub server: String,
     pub tunnel_type: TunnelType,
+    /// 本端虚拟 IP（'U' 帧 NetworkConfig 的 client_ipv4，连接成功后由调用方回填）
+    pub client_ip: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -377,7 +377,7 @@ use mp_ipc::log::LogRing;
 use mp_ipc::profile::ProfileMsg;
 use mp_ipc::status::StatusSnapshot;
 use mp_ipc::{Request, Response};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::io::{AsyncBufRead, AsyncRead, AsyncWrite};
 use tokio::sync::{broadcast, Mutex};
@@ -390,7 +390,7 @@ const LOG_CONN_IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 /// 每秒 +1；15s 不动 → 运行时冻结，看门狗抓栈后自杀。
 pub static FREEZE_TICK: AtomicU64 = AtomicU64::new(0);
 
-fn status_snapshot(e: &Engine) -> StatusSnapshot {
+fn status_snapshot(e: &Engine, rtt_ms: Option<u32>) -> StatusSnapshot {
     let mut snap = StatusSnapshot::disconnected();
     snap.state = match e.status() {
         VpnStatus::Disconnected | VpnStatus::ConnectFailed | VpnStatus::ReconnectFailed => {
@@ -404,8 +404,61 @@ fn status_snapshot(e: &Engine) -> StatusSnapshot {
     .into();
     if let Some(s) = e.session() {
         snap.server_ip = Some(s.server.clone());
+        snap.client_ip = s.client_ip.clone();
     }
+    snap.rtt_ms = rtt_ms;
     snap
+}
+
+/// RTT 探测共享值：`epoch` 标识当前连接代次（新连接/断开时 +1，旧探测任务
+/// 发现代次不符即退出），`ms` 为最近一次探测结果（0 = 尚未探测/已断开）。
+pub struct RttShared {
+    epoch: AtomicU64,
+    ms: AtomicU64,
+}
+
+impl RttShared {
+    fn new() -> Self {
+        Self { epoch: AtomicU64::new(0), ms: AtomicU64::new(0) }
+    }
+    /// 新连接开始探测：清零旧值，返回本次代次。
+    fn begin(&self) -> u64 {
+        self.ms.store(0, Ordering::Relaxed);
+        self.epoch.fetch_add(1, Ordering::Relaxed) + 1
+    }
+    /// 断开：作废所有探测任务并清零。
+    fn reset(&self) {
+        self.epoch.fetch_add(1, Ordering::Relaxed);
+        self.ms.store(0, Ordering::Relaxed);
+    }
+    fn current(&self) -> Option<u32> {
+        let v = self.ms.load(Ordering::Relaxed);
+        if v == 0 { None } else { Some(v.min(u32::MAX as u64) as u32) }
+    }
+}
+
+/// 往返延迟探测：对网关发起 TCP connect（SYN→SYN/ACK 计时，无需 ICMP
+/// 原始套接字权限）。每 5s 一次；连接断开/被新连接取代（epoch 变化）即退出。
+/// `active` 为 false（UI 窗口隐藏/收进托盘）时暂停探测——不发连接、不清空
+/// 旧值，恢复可见后继续用最近一次结果。
+async fn rtt_monitor(host: String, rtt: Arc<RttShared>, active: Arc<AtomicBool>, epoch: u64) {
+    loop {
+        if rtt.epoch.load(Ordering::Relaxed) != epoch {
+            return;
+        }
+        if active.load(Ordering::Relaxed) {
+            let started = std::time::Instant::now();
+            let ok = tokio::net::TcpStream::connect((host.as_str(), 443))
+                .await
+                .is_ok();
+            let ms = if ok { started.elapsed().as_millis() as u64 } else { 0 };
+            if rtt.epoch.load(Ordering::Relaxed) != epoch {
+                return;
+            }
+            rtt.ms.store(ms, Ordering::Relaxed);
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    }
 }
 
 fn to_msg(p: &Profile) -> ProfileMsg {
@@ -453,6 +506,10 @@ pub struct DaemonState {
     /// 优雅退出信号（main.rs 装配）：handle_request 置位，主循环 select
     /// 感知后统一走 managed_shutdown。测试/非完整装配时为 None。
     pub shutdown_tx: Option<tokio::sync::watch::Sender<bool>>,
+    /// 往返延迟探测（连接期间由 rtt_monitor 任务周期刷新）
+    pub rtt: Arc<RttShared>,
+    /// 探测开关：UI 窗口可见时为 true，隐藏/收托盘时暂停（SetRttProbe）
+    pub rtt_active: Arc<AtomicBool>,
 }
 
 impl DaemonState {
@@ -467,6 +524,8 @@ impl DaemonState {
             last_session: None,
             managed: false,
             shutdown_tx: None,
+            rtt: Arc::new(RttShared::new()),
+            rtt_active: Arc::new(AtomicBool::new(true)),
         }
     }
 
@@ -500,7 +559,7 @@ impl DaemonState {
     /// 返回 Some(快照) 表示发生了变化（调用方负责推送到已连接客户端），None 表示无变化。
     pub fn tick_broadcast(&mut self, last: &mut Option<StatusSnapshot>) -> Option<StatusSnapshot> {
         self.reap_tunnel();
-        let snap = status_snapshot(&self.engine);
+        let snap = status_snapshot(&self.engine, self.rtt.current());
         if last.as_ref() != Some(&snap) {
             let _ = self.status_tx.send(snap.clone());
             *last = Some(snap.clone());
@@ -525,6 +584,7 @@ impl DaemonState {
                 tokio::spawn(pump.shutdown());
             }
             self.logout_last_session();
+            self.rtt.reset();
             let _ = self.engine.stop();
         }
     }
@@ -551,7 +611,7 @@ pub fn handle_request(state: &mut DaemonState, req: &Request) -> Response {
                     if let Some(s) = engine.session_mut() {
                         s.server = host;
                     }
-                    Response::Status { status: status_snapshot(engine) }
+                    Response::Status { status: status_snapshot(engine, state.rtt.current()) }
                 }
                 Err(e) => Response::Error { message: e.to_string() },
             }
@@ -566,6 +626,7 @@ pub fn handle_request(state: &mut DaemonState, req: &Request) -> Response {
         }
         Request::Stop => {
             // 关闭网卡（回滚路由/DNS）与隧道泵（异步 shutdown 后台执行，不阻塞响应）
+            state.rtt.reset();
             if let Some(mut tun) = state.active_tun.take() {
                 tun.teardown();
             }
@@ -574,13 +635,13 @@ pub fn handle_request(state: &mut DaemonState, req: &Request) -> Response {
             }
             state.logout_last_session(); // 释放服务端会话（防僵尸堆积）
             match state.engine.stop() {
-                Ok(_) => Response::Status { status: status_snapshot(&state.engine) },
+                Ok(_) => Response::Status { status: status_snapshot(&state.engine, None) },
                 Err(e) => Response::Error { message: e.to_string() },
             }
         }
         Request::Status => {
             state.reap_tunnel(); // 隧道死亡时状态即时归位（UI 轮询路径）
-            Response::Status { status: status_snapshot(&state.engine) }
+            Response::Status { status: status_snapshot(&state.engine, state.rtt.current()) }
         }
         Request::GetSession => Response::Session {
             session_id: engine.session().map(|s| s.session_id.clone()),
@@ -623,6 +684,10 @@ pub fn handle_request(state: &mut DaemonState, req: &Request) -> Response {
                 None => Response::Error { message: "shutdown 通道未装配".into() },
             }
         }
+        Request::SetRttProbe { enabled } => {
+            state.rtt_active.store(*enabled, Ordering::Relaxed);
+            Response::Ok
+        }
     }
 }
 
@@ -636,7 +701,7 @@ async fn handle_connect(
     code: &str,
 ) -> Response {
     match connect_with_login(host, port, username, password, code).await {
-        Ok((pump, tun, apps, _netcfg, session_info)) => {
+        Ok((pump, tun, apps, netcfg, session_info)) => {
             // 替换旧隧道与旧网卡（旧会话先注销，避免服务端僵尸堆积）
             state.logout_last_session();
             if let Some(mut old_tun) = state.active_tun.take() {
@@ -658,8 +723,18 @@ async fn handle_connect(
             if let Some(s) = state.engine.session_mut() {
                 s.server = if apps.site.domain.is_empty() { host.to_string() } else { apps.site.domain.clone() };
                 s.session_id = apps.site.session.clone();
+                // 本端虚拟 IP：'U' 帧 NetworkConfig 下发（无 'U' 帧时可能为 None）
+                s.client_ip = netcfg.virtual_ip.map(|ip| ip.to_string());
             }
-            Response::Status { status: status_snapshot(&state.engine) }
+            // RTT 探测：对网关周期 TCP connect 计时（连接期间常驻，断开自动退出）
+            let probe_host = state
+                .engine
+                .session()
+                .map(|s| s.server.clone())
+                .unwrap_or_else(|| host.to_string());
+            let epoch = state.rtt.begin();
+            tokio::spawn(rtt_monitor(probe_host, state.rtt.clone(), state.rtt_active.clone(), epoch));
+            Response::Status { status: status_snapshot(&state.engine, state.rtt.current()) }
         }
         Err(message) => {
             tracing::warn!("connect failed: {message}");
