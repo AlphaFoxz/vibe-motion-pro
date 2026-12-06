@@ -2,11 +2,20 @@
 
 本文件由 CI 在发布时依据 [约定式提交](https://www.conventionalcommits.org/zh-hans/) 自动生成，请勿手工编辑。
 
-## 未发布
-### 🤖 CI
-- **release**: 加 workflow_dispatch 手动触发
+## v0.3.0（2026-12-06）
+### ✨ 功能
+- **daemon/ui**: 连接详情显示往返延迟与本端IP
 
-## v0.2.0（2026-12-03）
+### 🐛 修复
+- **ui**: 单实例锁——重复启动只唤起已有实例
+
+### 📚 文档
+- **changelog**: v0.2.0 自动更新改动日志
+
+### 🔧 杂项
+- update version to 0.3.0 in Cargo.toml, Cargo.lock, package.json, and tauri.conf.json
+
+## v0.2.0（2026-12-04）
 ### ✨ 功能
 - **ui**: 日志页——惰性展示守护进程自启动以来的日志
 - **updater**: P1 daemon 优雅退出（Shutdown IPC）
@@ -26,6 +35,9 @@
 - update version to 0.2.0 in Cargo.toml, Cargo.lock, package.json, and tauri.conf.json
 - 同步 Tauri 自动生成的 windows-schema.json
 - **updater**: 重新生成签名密钥对，烧入新公钥
+
+### 🤖 CI
+- **release**: 加 workflow_dispatch 手动触发
 
 ## v0.1.3（2026-11-22）
 ### ✨ 功能
